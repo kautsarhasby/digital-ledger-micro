@@ -1,0 +1,2 @@
+CREATE DATABASE wallet_db;
+CREATE DATABASE ledger_db;
