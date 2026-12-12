@@ -1,18 +1,12 @@
 package com.fintechnes.wallet_engine.controller;
 
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import com.fintechnes.wallet_engine.TransferService;
-
+import com.fintechnes.wallet_engine.service.TransferService;
 import lombok.RequiredArgsConstructor;
-
 import java.math.BigDecimal;
 import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.*;
 
 
 @RestController
@@ -33,9 +27,5 @@ public class TransferController{
         return ResponseEntity.ok(
                 transferService.transfer(idempotencyKey, fromAccount, toAccount, amount, description)
         );
-        
-        
     }
-    
-
 }

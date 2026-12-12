@@ -1,4 +1,4 @@
-package com.fintechnes.wallet_engine;
+package com.fintechnes.wallet_engine.service;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -16,14 +16,19 @@ import com.fintechnes.wallet_engine.entity.AccountStatus;
 import com.fintechnes.wallet_engine.entity.EntryType;
 import com.fintechnes.wallet_engine.entity.JournalTransaction;
 import com.fintechnes.wallet_engine.entity.LedgerEntry;
+import com.fintechnes.wallet_engine.entity.OutboxEvent;
+import com.fintechnes.wallet_engine.entity.OutboxStatus;
 import com.fintechnes.wallet_engine.entity.PaymentStatus;
 import com.fintechnes.wallet_engine.entity.TransactionType;
 import com.fintechnes.wallet_engine.repository.AccountRepository;
 import com.fintechnes.wallet_engine.repository.JournalTransactionRepository;
 import com.fintechnes.wallet_engine.repository.LedgerEntryRepository;
+import com.fintechnes.wallet_engine.repository.OutboxEventRepository;
 
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.ObjectMapper;
 
 @Service 
 @Slf4j 
@@ -34,6 +39,8 @@ public class TransferService {
     private final JournalTransactionRepository journalRepository;
     private final LedgerEntryRepository ledgerRepository;
     private final StringRedisTemplate redisTemplate;
+    private final OutboxEventRepository outboxRepository;
+    private final ObjectMapper objectMapper;
 
 
     public Map<String, Object> transfer(
@@ -77,6 +84,7 @@ public class TransferService {
         maxAttempts = 3,
         backoff = @Backoff(delay = 100)
     )
+    @Transactional 
     public Map<String,Object> executeTransferWithRetry(
         String idempotencyKey,
         String fromAccountNumber,
@@ -129,16 +137,15 @@ public class TransferService {
                         .build());
 
         // Receiver
-          ledgerRepository.save(LedgerEntry.builder()
+        ledgerRepository.save(LedgerEntry.builder()
                         .journal(journal)
                         .account(receiver)
                         .entryType(EntryType.CREDIT)
                         .amount(amount)
                         .balanceAfter(receiverNewBalance)
                         .build());
-
-        return Map.of(
-            "referenceNumber", refNumber,
+        Map<String,Object> responsePayload = Map.of(
+                    "referenceNumber", refNumber,
                 "idempotencyKey", idempotencyKey,
                 "fromAccount", fromAccountNumber,
                 "toAccount", toAccountNumber,
@@ -146,6 +153,19 @@ public class TransferService {
                 "senderRemainingBalance", senderNewBalance,
                 "status", PaymentStatus.SUCCESSS
         );
+        
+        try {
+            String jsonPayload = objectMapper.writeValueAsString(responsePayload);
+            outboxRepository.save(OutboxEvent.builder()
+                            .aggregateType("TRANSFER")
+                            .aggregateId(refNumber)
+                            .payload(jsonPayload)
+                            .status(OutboxStatus.PENDING)
+                            .build());
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to serialization outbox payload", e);
+        }
 
+        return responsePayload;
     }
 }
